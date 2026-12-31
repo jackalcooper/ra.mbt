@@ -1,7 +1,7 @@
 ///|
 // A member is local to a group. Node identifiers are positive; zero is unknown.
 #derive(Eq)
-pub enum Role {
+pub(all) enum Role {
   Follower
   Candidate
   Leader

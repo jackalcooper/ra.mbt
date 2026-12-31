@@ -39,7 +39,6 @@ async fn[S] Node::sender(
 
 ///|
 async fn[S] Node::reader(self : Node[S], conn : @socket.Tcp, limit : Int) -> Unit {
-  defer conn.close()
   while true {
     let packet = @async.with_timeout(10000) <| () => {
       let header = conn.read_exactly(16)
@@ -61,8 +60,8 @@ pub fn[S] Node::dropped(self : Node[S]) -> Int {
 }
 
 ///|
-/// Drive all groups until cancelled. The caller owns the listener and the
-/// node. Keep the callback non-blocking. Call post to submit more work.
+/// Drive all groups until cancelled. The driver owns the listener.
+/// The caller owns the node. Keep the callback non-blocking. Call post to submit more work.
 pub async fn[S : @ra.Machine] Node::run(
   self : Node[S], listener : @socket.TcpServer,
   routes : Map[Int, @socket.Addr], on_output : (@ra.Output) -> Unit,
@@ -81,7 +80,7 @@ pub async fn[S : @ra.Machine] Node::run(
       if peer != self.id {
         let q : @aqueue.Queue[Bytes] = Queue(kind=Blocking(queue_capacity))
         queues[peer] = q
-        group.spawn_bg() <| () => self.sender(addr, q)
+        group.spawn_bg() <| () => { self.sender(addr, q) }
       }
     }
     group.spawn_bg() <| () => {
