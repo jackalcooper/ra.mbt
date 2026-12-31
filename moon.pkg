@@ -1,1 +1,4 @@
-// Raft core and deterministic host. No external dependencies.
+import {
+  "moonbitlang/core/json",
+  "moonbitlang/core/encoding/utf8",
+}

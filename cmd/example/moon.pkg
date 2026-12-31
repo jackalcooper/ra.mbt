@@ -1,0 +1,7 @@
+import {
+  "jackalcooper/ra",
+  "jackalcooper/ra/sim",
+  "moonbitlang/core/json",
+}
+
+pkgtype(kind: "executable")
