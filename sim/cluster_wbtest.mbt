@@ -143,7 +143,12 @@ test "schedules with loss, reordering, duplicate packets and restarts preserve a
         ignore(c.post(peer, Checkpoint))
       }
       if round % 7 == 0 {
-        ignore(c.post(peer, Propose(round.to_string(), "/" + round.to_string() + "/")))
+        ignore(
+          c.post(
+            peer,
+            Propose(round.to_string(), "/" + round.to_string() + "/"),
+          ),
+        )
       }
       if round % 3 == 0 {
         for id in [1, 2, 3] {

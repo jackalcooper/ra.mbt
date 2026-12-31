@@ -80,7 +80,7 @@ async test "three real TCP listeners reach quorum and all restart from synced fi
   defer (for _, n in nodes {
     n.close()
   })
-  let replies : Array[String] = []
+  let replies : Array[(Int32, String, String)] = []
   @async.with_timeout(8000) <| () => {
     @async.with_task_group() <| group => {
       for id in peers {
@@ -88,7 +88,7 @@ async test "three real TCP listeners reach quorum and all restart from synced fi
           nodes[id].run(
             sockets[id],
             routes,
-            fn(o) { if o is Reply(_, _, result) { replies.push(result) } },
+            fn(o) { if o is Reply(g, tag, result) { replies.push((g, tag, result)) } },
             tick_ms=50,
           )
         }
@@ -96,21 +96,22 @@ async test "three real TCP listeners reach quorum and all restart from synced fi
       assert_true(nodes[1].post(12, Campaign))
       assert_true(nodes[1].post(13, Campaign))
       while !(nodes[1].status(12) is Some({ role: Leader, .. })) ||
-        !(nodes[1].status(13) is Some({ role: Leader, .. })) {
+            !(nodes[1].status(13) is Some({ role: Leader, .. })) {
         @async.sleep(5)
       }
       assert_true(nodes[1].post(12, Propose("req", "replicated")))
       assert_true(nodes[1].post(13, Propose("other", "second")))
       for id in peers {
         while nodes[id].local_state(12) != Some("replicated") ||
-          nodes[id].local_state(13) != Some("second") {
+              nodes[id].local_state(13) != Some("second") {
           @async.sleep(5)
         }
       }
     }
   }
-  replies.sort()
-  assert_true(replies == ["replicated", "second"])
+  assert_true(replies.length() == 2)
+  assert_true(replies.contains((12, "req", "replicated")))
+  assert_true(replies.contains((13, "other", "second")))
   for id in peers {
     nodes[id].close()
     let fresh : Node[State] = Node::open(root + "/" + id.to_string(), id)
