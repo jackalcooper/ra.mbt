@@ -199,14 +199,14 @@ test "an isolated leader bounds outstanding proposals but still handles control 
   h.mount(1, [1, 2, 3], initial())
   ignore(h.post(1, Campaign))
   ignore(h.confirm(h.prepare().unwrap()))
-  let vote = Packet::{ group: 1, from: 2, to: 1, term: 1L, rpc: Voted(true) }
+  let vote = Packet::{ group: 1, from: 2, to: 1, term: 1L, rpc: Voted(true), }
   ignore(h.post(1, Receive(vote)))
   ignore(h.confirm(h.prepare().unwrap()))
   ignore(h.post(1, Propose("a", "x")))
   ignore(h.confirm(h.prepare().unwrap()))
   ignore(h.post(1, Propose("b", "y")))
   assert_true(h.confirm(h.prepare().unwrap()) is [Busy(1, "b")])
-  let ack : Packet = { ..vote, rpc: Accepted(2) }
+  let ack : Packet = { ..vote, rpc: Accepted(2), }
   ignore(h.post(1, Receive(ack)))
   ignore(h.confirm(h.prepare().unwrap()))
   assert_true(h.local_state(1) == Some("x"))

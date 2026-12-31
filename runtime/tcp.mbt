@@ -122,7 +122,9 @@ pub async fn[S : @ra.Machine] Node::run(
               self.dropped += 1
               continue
             }
-            let bundle = bundles.get_or_init(packet.to, fn() { @buffer.Buffer() })
+            let bundle = bundles.get_or_init(packet.to, fn() {
+              @buffer.Buffer()
+            })
             if !bundle.is_empty() && bundle.length() + bytes.length() > 65536 {
               if !queue.try_put(bundle.to_bytes()) {
                 self.dropped += 1

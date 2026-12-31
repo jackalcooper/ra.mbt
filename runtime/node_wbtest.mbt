@@ -69,6 +69,7 @@ async test "three real TCP listeners reach quorum and all restart from synced fi
     @fs.mkdir(dir)
     let n : Node[State] = Node::open(dir, id)
     n.mount(12, peers, State(""))
+    n.mount(13, peers, State(""))
     nodes[id] = n
     let server = @socket.TcpServer::TcpServer(
       @socket.Addr::parse("127.0.0.1:0"),
@@ -93,23 +94,30 @@ async test "three real TCP listeners reach quorum and all restart from synced fi
         }
       }
       assert_true(nodes[1].post(12, Campaign))
-      while !(nodes[1].status(12) is Some({ role: Leader, .. })) {
+      assert_true(nodes[1].post(13, Campaign))
+      while !(nodes[1].status(12) is Some({ role: Leader, .. })) ||
+        !(nodes[1].status(13) is Some({ role: Leader, .. })) {
         @async.sleep(5)
       }
       assert_true(nodes[1].post(12, Propose("req", "replicated")))
+      assert_true(nodes[1].post(13, Propose("other", "second")))
       for id in peers {
-        while nodes[id].local_state(12) != Some("replicated") {
+        while nodes[id].local_state(12) != Some("replicated") ||
+          nodes[id].local_state(13) != Some("second") {
           @async.sleep(5)
         }
       }
     }
   }
-  assert_true(replies == ["replicated"])
+  replies.sort()
+  assert_true(replies == ["replicated", "second"])
   for id in peers {
     nodes[id].close()
     let fresh : Node[State] = Node::open(root + "/" + id.to_string(), id)
     defer fresh.close()
     fresh.mount(12, peers, State(""))
+    fresh.mount(13, peers, State(""))
+    assert_true(fresh.local_state(13) == Some("second"))
     assert_true(fresh.local_state(12) == Some("replicated"))
   }
 }

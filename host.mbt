@@ -156,7 +156,11 @@ pub fn[S] Host::tick(self : Host[S]) -> Int32 {
 }
 
 ///|
-fn[S : Machine] Slot::step(self : Slot[S], event : Event, limit : Int32) -> Unit {
+fn[S : Machine] Slot::step(
+  self : Slot[S],
+  event : Event,
+  limit : Int32,
+) -> Unit {
   let r = self.raft
   let out = self.outgoing
   match event {

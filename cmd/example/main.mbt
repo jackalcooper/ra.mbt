@@ -38,10 +38,10 @@ impl @ra.Machine for KV with fn restore(_, text) {
 
 ///|
 fn main {
-  let c = @sim.Cluster::new([1, 2, 3], fn() { KV::{ values: {}, seen: {} } })
+  let c = @sim.Cluster::new([1, 2, 3], fn() { KV::{ values: {}, seen: {}, } })
   ignore(c.post(1, Campaign))
   ignore(c.run(2))
-  let put = Put::{ request: "a", key: "hello", value: "MoonBit" }
+  let put = Put::{ request: "a", key: "hello", value: "MoonBit", }
   let command = @json.to_json(put).stringify()
   ignore(c.post(1, Propose("first", command)))
   guard c.run(3) is [Reply(_, "first", "MoonBit"), Notify(_, _, "hello")] else {
