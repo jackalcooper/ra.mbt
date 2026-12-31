@@ -45,12 +45,12 @@ test "only confirm publishes state, votes, replies and effects" {
   assert_true(h.post(7, Propose("a", "A")))
   let write = h.prepare().unwrap()
   assert_true(h.local_state(7) is None)
-  let stale = try? h.confirm(election)
-  assert_true(stale is Err(_))
+  let stale = try Some(h.confirm(election)) catch { _ => None }
+  assert_true(stale is None)
   let effects = h.confirm(write)
   assert_true(effects is [Reply(7, "a", "A"), Notify(7, 2, "A")])
-  let duplicate = try? h.confirm(write)
-  assert_true(duplicate is Err(_))
+  let duplicate = try Some(h.confirm(write)) catch { _ => None }
+  assert_true(duplicate is None)
   let before : Host[History] = Host::open(recover(1, election.bytes))
   before.mount(7, [1], initial())
   assert_true(before.local_state(7) == Some(""))
@@ -77,11 +77,11 @@ test "all torn tails recover to the preceding complete batch, corruption fails c
   }
   let damaged = wal.to_array()
   damaged[damaged.length() - 1] = b'!'
-  assert_true((try? recover(1, Bytes::from_array(damaged[:]))) is Err(_))
-  assert_true((try? recover(1, second.bytes)) is Err(_))
-  assert_true((try? recover(2, wal)) is Err(_))
+  assert_true((try Some(recover(1, Bytes::from_array(damaged[:]))) catch { _ => None }) is None)
+  assert_true((try Some(recover(1, second.bytes)) catch { _ => None }) is None)
+  assert_true((try Some(recover(2, wal)) catch { _ => None }) is None)
   let h2 : Host[History] = Host::open(recover(1, wal))
-  assert_true((try? h2.mount(1, [1, 2], initial())) is Err(_))
+  assert_true((try Some(h2.mount(1, [1, 2], initial())) catch { _ => None }) is None)
 }
 
 ///|
