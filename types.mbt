@@ -89,6 +89,7 @@ pub(all) enum Event {
 pub enum Output {
   Send(Packet)
   Redirect(Int32, String, Int32)
+  Busy(Int32, String)
   Reply(Int32, String, String)
   Notify(Int32, Int32, String)
   Stopped(Int32, String)

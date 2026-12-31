@@ -54,6 +54,9 @@ pub async fn[S] Node::open(
     create_mode=OpenOrCreate,
   )
   errdefer file.close()
+  // A crashed writer may have left a complete frame only in the page cache.
+  // Make it durable before a retry can receive a no-op acknowledgement.
+  file.sync()
   let parent = @fs.open(dir, mode=ReadOnly)
   defer parent.close()
   parent.sync()

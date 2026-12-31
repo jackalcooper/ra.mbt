@@ -17,6 +17,7 @@ jobs:
       - run: moon version --all
       - run: moon check --target native --deny-warn
       - run: moon test --target native
+      - run: moon run cmd/example --target native
       - name: Multi-Raft smoke benchmark
         run: |
           moon build cmd/bench --target native --release

@@ -119,7 +119,13 @@ test "one failed machine cannot cancel other groups in the shared batch" {
 
 ///|
 test "a persisted vote survives a crash before the reply is sent" {
-  let candidate = Packet::{ group: 4, from: 2, to: 1, term: 4L, rpc: Vote(0, 0L) }
+  let candidate = Packet::{
+    group: 4,
+    from: 2,
+    to: 1,
+    term: 4L,
+    rpc: Vote(0, 0L),
+  }
   let wire = candidate.encode()
   let vote = decode_packet(wire[:16].to_owned(), wire[16:].to_owned())
   let h : Host[History] = Host::new(1)
@@ -128,11 +134,15 @@ test "a persisted vote survives a crash before the reply is sent" {
   let bytes = h.prepare().unwrap().bytes
   let fresh : Host[History] = Host::open(recover(1, bytes))
   fresh.mount(4, [1, 2, 3], initial())
-  ignore(fresh.post(4, Receive({ ..candidate, from: 3 })))
-  assert_true(fresh.confirm(fresh.prepare().unwrap()) is [Send({ rpc: Voted(false), .. })])
+  ignore(fresh.post(4, Receive({ ..candidate, from: 3, })))
+  assert_true(
+    fresh.confirm(fresh.prepare().unwrap()) is [Send({ rpc: Voted(false), .. })],
+  )
   ignore(fresh.post(4, Receive(candidate)))
-  assert_true(fresh.confirm(fresh.prepare().unwrap()) is [Send({ rpc: Voted(true), .. })])
-  ignore(fresh.post(4, Receive({ ..candidate, from: 9, term: 100L })))
+  assert_true(
+    fresh.confirm(fresh.prepare().unwrap()) is [Send({ rpc: Voted(true), .. })],
+  )
+  ignore(fresh.post(4, Receive({ ..candidate, from: 9, term: 100L, })))
   assert_true(fresh.confirm(fresh.prepare().unwrap()).is_empty())
   assert_true(fresh.status(4).unwrap().term == 4L)
 }
@@ -141,14 +151,14 @@ test "a persisted vote survives a crash before the reply is sent" {
 test "an old-term majority waits for the new-term barrier" {
   let d = Disk::empty()
   d.term = 2L
-  d.entries.push({ term: 1L, command: Some(("old", "x")) })
+  d.entries.push({ term: 1L, command: Some(("old", "x")), })
   let r = Replica::create(1, 1, [1, 2, 3], d, 9U)
   r.matched[1] = 1
   r.matched[2] = 1
   r.matched[3] = 0
   assert_false(r.advance())
   assert_true(d.commit == 0)
-  d.entries.push({ term: 2L, command: None })
+  d.entries.push({ term: 2L, command: None, })
   r.matched[1] = 2
   r.matched[2] = 2
   assert_true(r.advance())
@@ -160,7 +170,7 @@ test "out-of-order shorter append cannot erase the tail or commit beyond proven 
   let d = Disk::empty()
   d.term = 3L
   let r = Replica::create(9, 1, [1, 2, 3], d, 42U)
-  let e : Entry = { term: 3L, command: None }
+  let e : Entry = { term: 3L, command: None, }
   r.accept(2, 0, 0L, [e, e, e], 0, [])
   r.accept(2, 0, 0L, [e], 3, [])
   assert_true(d.last() == 3 && d.commit == 1)
@@ -181,4 +191,23 @@ test "a mailbox flood does not starve a second group" {
   ignore(h.confirm(h.prepare().unwrap()))
   assert_true(h.status(1).unwrap().queued == 3)
   assert_true(h.status(2).unwrap().role == Leader)
+}
+
+///|
+test "an isolated leader bounds outstanding proposals but still handles control traffic" {
+  let h : Host[History] = Host::new(1, capacity=2)
+  h.mount(1, [1, 2, 3], initial())
+  ignore(h.post(1, Campaign))
+  ignore(h.confirm(h.prepare().unwrap()))
+  let vote = Packet::{ group: 1, from: 2, to: 1, term: 1L, rpc: Voted(true) }
+  ignore(h.post(1, Receive(vote)))
+  ignore(h.confirm(h.prepare().unwrap()))
+  ignore(h.post(1, Propose("a", "x")))
+  ignore(h.confirm(h.prepare().unwrap()))
+  ignore(h.post(1, Propose("b", "y")))
+  assert_true(h.confirm(h.prepare().unwrap()) is [Busy(1, "b")])
+  let ack : Packet = { ..vote, rpc: Accepted(2) }
+  ignore(h.post(1, Receive(ack)))
+  ignore(h.confirm(h.prepare().unwrap()))
+  assert_true(h.local_state(1) == Some("x"))
 }

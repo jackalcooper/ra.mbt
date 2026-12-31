@@ -156,17 +156,20 @@ pub fn[S] Host::tick(self : Host[S]) -> Int32 {
 }
 
 ///|
-fn[S : Machine] Slot::step(self : Slot[S], event : Event) -> Unit {
+fn[S : Machine] Slot::step(self : Slot[S], event : Event, limit : Int32) -> Unit {
   let r = self.raft
   let out = self.outgoing
   match event {
     Tick => r.tick(out)
     Campaign => r.campaign(out)
     Propose(tag, command) =>
-      if r.role == Leader {
-        r.append_local(Some((tag, command)), out)
-      } else {
+      if r.role != Leader {
         out.push(Redirect(r.group, tag, r.leader))
+      } else if r.disk.last() - r.disk.commit >= limit {
+        // Keep an isolated leader from accepting an unbounded log tail.
+        out.push(Busy(r.group, tag))
+      } else {
+        r.append_local(Some((tag, command)), out)
       }
     Receive(p) => r.receive_packet(p, out)
     Checkpoint => r.compact(self.machine.snapshot())
@@ -187,7 +190,7 @@ pub fn[S : Machine] Host::prepare(self : Host[S]) -> Batch? {
     let d = r.disk
     let previous = (d.term, d.vote, d.commit)
     r.edit = Hard
-    slot.step(slot.inbox[slot.cursor])
+    slot.step(slot.inbox[slot.cursor], self.capacity)
     slot.cursor += 1
     if slot.cursor < slot.inbox.length() {
       self.ready.push(group)

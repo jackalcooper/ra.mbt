@@ -110,18 +110,33 @@ pub async fn[S : @ra.Machine] Node::run(
         @async.sleep(1)
         continue
       }
+      // Keep independent framing but share writes and queue slots across
+      // groups. Do not queue one item per idle group on a heartbeat tick.
+      let bundles : Map[Int32, @buffer.Buffer] = Map([])
       for output in outputs {
         match output {
           Send(packet) => {
             let bytes = packet.encode()
             guard queues.get(packet.to) is Some(queue) &&
-              bytes.length() - 16 <= max_frame &&
-              queue.try_put(bytes) else {
+              bytes.length() - 16 <= max_frame else {
               self.dropped += 1
               continue
             }
+            let bundle = bundles.get_or_init(packet.to, fn() { @buffer.Buffer() })
+            if !bundle.is_empty() && bundle.length() + bytes.length() > 65536 {
+              if !queue.try_put(bundle.to_bytes()) {
+                self.dropped += 1
+              }
+              bundle.reset()
+            }
+            bundle.write_bytesview(bytes)
           }
           _ => on_output(output)
+        }
+      }
+      for peer, bundle in bundles {
+        if !queues[peer].try_put(bundle.to_bytes()) {
+          self.dropped += 1
         }
       }
       @async.pause()
