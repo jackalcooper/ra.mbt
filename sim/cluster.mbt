@@ -3,7 +3,7 @@
 /// WAL codec as the native driver. Time advances only through explicit ticks.
 pub struct Cluster[S] {
   priv peers : Array[Int]
-  priv group : Int
+  group : Int
   priv factory : () -> S
   priv hosts : Map[Int, @ra.Host[S]]
   priv logs : Map[Int, Bytes]

@@ -159,3 +159,22 @@ pub fn decode_packet(header : Bytes, payload : Bytes) -> Packet raise {
   guard packet_size(header) == payload.length() else { fail("short packet") }
   @json.from_json(parse_payload(header, payload))
 }
+
+///|
+/// Rewrite a recovered WAL as a single generation. Every group retains
+/// its last snapshot plus all post-snapshot entries, including uncommitted ones.
+pub fn Recovery::repack(self : Recovery) -> Bytes {
+  let records : Array[Record] = []
+  for group, item in self.disks {
+    let (members, d) = item
+    let edit = if d.snap.index > 0 {
+      Edit::Reset(d.snap, d.entries)
+    } else if d.entries.is_empty() {
+      Edit::Hard
+    } else {
+      Edit::Splice(0, d.entries)
+    }
+    records.push({ group, members, term: d.term, vote: d.vote, commit: d.commit, edit })
+  }
+  encode_transaction(self.node, 1L, records)
+}
