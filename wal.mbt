@@ -42,7 +42,7 @@ fn checksum(b : Bytes) -> UInt {
 
 ///|
 fn frame(magic : Bytes, payload : Bytes) -> Bytes {
-  let n = payload.length().to_uint()
+  let n = payload.length().reinterpret_as_uint()
   magic + word(n) + word(n ^ 0xffffffffU) + word(checksum(payload)) + payload
 }
 
@@ -55,7 +55,7 @@ fn frame_size(header : Bytes, magic : Bytes) -> Int raise {
   guard n > 0U && n <= 0x7fffffe0U && (n ^ 0xffffffffU) == read_word(header, 8) else {
     fail("invalid frame length")
   }
-  n.to_int()
+  n.reinterpret_as_int()
 }
 
 ///|
@@ -70,7 +70,7 @@ fn encode_transaction(node : Int, seq : Int64, records : Array[Record]) -> Bytes
     return b""
   }
   let tx = Transaction::{ node, seq, records }
-  frame(b"RAW1", @utf8.encode(tx.to_json().stringify()))
+  frame(b"RAW1", @utf8.encode(@json.to_json(tx).stringify()))
 }
 
 ///|
@@ -111,7 +111,7 @@ fn Disk::replay(self : Disk, record : Record) -> Unit raise {
 /// A short final header or body is a torn write. Corruption in a complete
 /// frame, a sequence gap or a different node identity fails closed.
 pub fn recover(node : Int, wal : Bytes) -> Recovery raise {
-  let disks : Map[Int, (Array[Int], Disk)] = {}
+  let disks : Map[Int, (Array[Int], Disk)] = Map([])
   let mut pos = 0
   let mut seq = 0L
   while wal.length() - pos >= 16 {
@@ -146,7 +146,7 @@ pub fn recover(node : Int, wal : Bytes) -> Recovery raise {
 
 ///|
 pub fn Packet::encode(self : Packet) -> Bytes {
-  frame(b"RAP1", @utf8.encode(self.to_json().stringify()))
+  frame(b"RAP1", @utf8.encode(@json.to_json(self).stringify()))
 }
 
 ///|

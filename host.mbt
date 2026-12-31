@@ -83,7 +83,7 @@ pub fn[S : Machine] Host::mount(self : Host[S], group : Int, members : Array[Int
       Disk::{ term: d.term, vote: d.vote, commit: d.commit, snap: d.snap, entries: d.entries.copy() }
     }
   }
-  let seed = self.seed ^ (group.to_uint() * 7919U) ^ (self.node.to_uint() * 104729U)
+  let seed = self.seed ^ (group.reinterpret_as_uint() * 7919U) ^ (self.node.reinterpret_as_uint() * 104729U)
   let slot : Slot[S] = {
     raft: Replica::create(group, self.node, peers, disk, seed),
     machine: initial, applied: 0, stopped: false, inbox: [], cursor: 0, outgoing: [],

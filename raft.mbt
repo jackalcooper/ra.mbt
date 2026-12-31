@@ -165,8 +165,8 @@ fn Replica::receive_packet(self : Replica, p : Packet, out : Array[Output]) -> U
   }
   match p.rpc {
     Vote(last, term) => {
-      let local = d.term_at(d.last())
-      let current = term > local || (term == local && last >= d.last())
+      let last_term = d.term_at(d.last())
+      let current = term > last_term || (term == last_term && last >= d.last())
       let grant = current && (d.vote == 0 || d.vote == peer)
       if grant {
         d.vote = peer

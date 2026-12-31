@@ -1,10 +1,11 @@
 ///|
 // A member is local to a group. Node identifiers are positive; zero is unknown.
+#derive(Eq)
 pub enum Role {
   Follower
   Candidate
   Leader
-} derive(Eq)
+}
 
 ///|
 pub struct Meta {
@@ -126,5 +127,5 @@ fn Replica::create(group : Int, node : Int, peers : Array[Int], disk : Disk, see
 fn Replica::reset_timer(self : Replica) -> Unit {
   self.elapsed = 0
   self.rng = self.rng * 1664525U + 1013904223U
-  self.timeout = 10 + ((self.rng >> 16) % 11U).to_int()
+  self.timeout = 10 + ((self.rng >> 16) % 11U).reinterpret_as_int()
 }
