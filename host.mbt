@@ -2,10 +2,10 @@
 priv struct Slot[S] {
   mut raft : Replica
   mut machine : S
-  mut applied : Int
+  mut applied : Int32
   mut stopped : Bool
   inbox : Array[Event]
-  mut cursor : Int
+  mut cursor : Int32
   outgoing : Array[Output]
 }
 
@@ -13,12 +13,12 @@ priv struct Slot[S] {
 /// One writer owns the host. A turn visits each runnable group at most once.
 /// The only externally visible result before confirm is the WAL frame.
 pub struct Host[S] {
-  node : Int
-  priv image : Recovery
-  priv groups : Map[Int, Slot[S]]
-  priv capacity : Int
-  priv seed : UInt
-  priv mut ready : Array[Int]
+  node : Int32
+  priv unmounted : Map[Int32, (Array[Int32], Disk)]
+  priv groups : Map[Int32, Slot[S]]
+  priv capacity : Int32
+  priv seed : UInt32
+  priv mut ready : Array[Int32]
   priv mut pending : Batch?
   priv mut seq : Int64
 }
@@ -26,18 +26,34 @@ pub struct Host[S] {
 ///|
 pub struct Batch {
   bytes : Bytes
-  writes : Int
-  priv groups : Array[Int]
+  writes : Int32
+  priv groups : Array[Int32]
 }
 
 ///|
-pub fn[S] Host::open(image : Recovery, capacity? : Int = 256, seed? : UInt = 1U) -> Host[S] {
-  { node: image.node, image, groups: {}, capacity: capacity.max(1), seed,
-    ready: [], pending: None, seq: image.seq }
+pub fn[S] Host::open(
+  image : Recovery,
+  capacity~ : Int32 = 256,
+  seed~ : UInt32 = 1U,
+) -> Host[S] {
+  {
+    node: image.node,
+    unmounted: image.disks.copy(),
+    groups: {},
+    capacity: capacity.max(1),
+    seed,
+    ready: [],
+    pending: None,
+    seq: image.seq,
+  }
 }
 
 ///|
-pub fn[S] Host::new(node : Int, capacity? : Int = 256, seed? : UInt = 1U) -> Host[S] raise {
+pub fn[S] Host::new(
+  node : Int32,
+  capacity~ : Int32 = 256,
+  seed~ : UInt32 = 1U,
+) -> Host[S] raise {
   Host::open(recover(node, b""), capacity~, seed~)
 }
 
@@ -54,7 +70,7 @@ fn[S : Machine] Slot::apply_ready(self : Slot[S], live : Bool) -> Unit raise {
     let index = self.applied + 1
     let entry = d.entries[index - d.snap.index - 1]
     if entry.command is Some((tag, command)) {
-      let meta = Meta::{ group: r.group, index, term: entry.term }
+      let meta = Meta::{ group: r.group, index, term: entry.term, }
       let (state, result, effects) = self.machine.apply(meta, command)
       self.machine = state
       if live && r.role == Leader {
@@ -71,30 +87,51 @@ fn[S : Machine] Slot::apply_ready(self : Slot[S], live : Bool) -> Unit raise {
 }
 
 ///|
-pub fn[S : Machine] Host::mount(self : Host[S], group : Int, members : Array[Int], initial : S) -> Unit raise {
-  guard self.pending is None && !self.groups.contains(group) else { fail("busy or duplicate group") }
+pub fn[S : Machine] Host::mount(
+  self : Host[S],
+  group : Int32,
+  members : Array[Int32],
+  initial : S,
+) -> Unit raise {
+  guard self.pending is None && !self.groups.contains(group) else {
+    fail("busy or duplicate group")
+  }
   let peers = members.copy()
   peers.sort()
   validate_members(self.node, peers)
-  let disk = match self.image.disks.get(group) {
+  let disk = match self.unmounted.get(group) {
     None => Disk::empty()
     Some((old, d)) => {
       guard old == peers else { fail("wrong membership for recovered group") }
-      Disk::{ term: d.term, vote: d.vote, commit: d.commit, snap: d.snap, entries: d.entries.copy() }
+      Disk::{
+        term: d.term,
+        vote: d.vote,
+        commit: d.commit,
+        snap: d.snap,
+        entries: d.entries.copy(),
+      }
     }
   }
-  let seed = self.seed ^ (group.reinterpret_as_uint() * 7919U) ^ (self.node.reinterpret_as_uint() * 104729U)
+  let seed = self.seed ^
+    (group.reinterpret_as_uint() * 7919U) ^
+    (self.node.reinterpret_as_uint() * 104729U)
   let slot : Slot[S] = {
     raft: Replica::create(group, self.node, peers, disk, seed),
-    machine: initial, applied: 0, stopped: false, inbox: [], cursor: 0, outgoing: [],
+    machine: initial,
+    applied: 0,
+    stopped: false,
+    inbox: [],
+    cursor: 0,
+    outgoing: [],
   }
   slot.apply_ready(false)
+  self.unmounted.remove(group)
   self.groups[group] = slot
 }
 
 ///|
 /// Backpressure is explicit. Never silently evict a command from a full mailbox.
-pub fn[S] Host::post(self : Host[S], group : Int, event : Event) -> Bool {
+pub fn[S] Host::post(self : Host[S], group : Int32, event : Event) -> Bool {
   guard self.groups.get(group) is Some(slot) else { return false }
   let waiting = slot.inbox.length() - slot.cursor
   if slot.stopped || waiting >= self.capacity {
@@ -108,7 +145,7 @@ pub fn[S] Host::post(self : Host[S], group : Int, event : Event) -> Bool {
 }
 
 ///|
-pub fn[S] Host::tick(self : Host[S]) -> Int {
+pub fn[S] Host::tick(self : Host[S]) -> Int32 {
   let mut skipped = 0
   for group, _ in self.groups {
     if !self.post(group, Tick) {
@@ -125,13 +162,12 @@ fn[S : Machine] Slot::step(self : Slot[S], event : Event) -> Unit {
   match event {
     Tick => r.tick(out)
     Campaign => r.campaign(out)
-    Propose(tag, command) => {
+    Propose(tag, command) =>
       if r.role == Leader {
         r.append_local(Some((tag, command)), out)
       } else {
         out.push(Redirect(r.group, tag, r.leader))
       }
-    }
     Receive(p) => r.receive_packet(p, out)
     Checkpoint => r.compact(self.machine.snapshot())
   }
@@ -167,7 +203,8 @@ pub fn[S : Machine] Host::prepare(self : Host[S]) -> Batch? {
     }
   }
   let batch = Batch::{
-    groups: active, writes: records.length(),
+    groups: active,
+    writes: records.length(),
     bytes: encode_transaction(self.node, self.seq + 1L, records),
   }
   self.pending = Some(batch)
@@ -177,7 +214,10 @@ pub fn[S : Machine] Host::prepare(self : Host[S]) -> Batch? {
 ///|
 /// Call exactly once after the complete frame is durable. On an uncertain
 /// write discard this host and reopen from disk, never confirm or skip it.
-pub fn[S : Machine] Host::confirm(self : Host[S], batch : Batch) -> Array[Output] raise {
+pub fn[S : Machine] Host::confirm(
+  self : Host[S],
+  batch : Batch,
+) -> Array[Output] raise {
   guard self.pending is Some(expected) && physical_equal(expected, batch) else {
     fail("wrong or already confirmed batch")
   }
@@ -187,14 +227,16 @@ pub fn[S : Machine] Host::confirm(self : Host[S], batch : Batch) -> Array[Output
   let outputs : Array[Output] = []
   for group in batch.groups {
     let slot = self.groups[group]
-    try slot.apply_ready(true) catch {
+    slot.apply_ready(true) catch {
       _ => {
         slot.stopped = true
         slot.cursor = 0
         slot.inbox.clear()
         slot.outgoing.clear()
         self.ready = self.ready.filter(fn(g) { g != group })
-        outputs.push(Stopped(group, "state machine failed during apply or restore"))
+        outputs.push(
+          Stopped(group, "state machine failed during apply or restore"),
+        )
       }
     }
     outputs.append(slot.outgoing[:])
@@ -207,8 +249,14 @@ pub fn[S : Machine] Host::confirm(self : Host[S], batch : Batch) -> Array[Output
 ///|
 /// Restart just one failed actor from its durable snapshot and committed log.
 /// A failing replay leaves it stopped. Other groups continue running.
-pub fn[S : Machine] Host::restart(self : Host[S], group : Int, initial : S) -> Output raise {
-  guard self.pending is None && self.groups.get(group) is Some(slot) && slot.stopped else {
+pub fn[S : Machine] Host::restart(
+  self : Host[S],
+  group : Int32,
+  initial : S,
+) -> Output raise {
+  guard self.pending is None &&
+    self.groups.get(group) is Some(slot) &&
+    slot.stopped else {
     fail("group is not stopped or host busy")
   }
   let r = slot.raft
@@ -221,19 +269,31 @@ pub fn[S : Machine] Host::restart(self : Host[S], group : Int, initial : S) -> O
 }
 
 ///|
-pub fn[S] Host::status(self : Host[S], group : Int) -> Status? {
-  guard self.pending is None && self.groups.get(group) is Some(slot) else { return None }
+pub fn[S] Host::status(self : Host[S], group : Int32) -> Status? {
+  guard self.pending is None && self.groups.get(group) is Some(slot) else {
+    return None
+  }
   let r = slot.raft
   let d = r.disk
-  Some({ role: r.role, term: d.term, leader: r.leader, last: d.last(), committed: d.commit,
-    applied: slot.applied, compacted: d.snap.index, stopped: slot.stopped,
-    queued: slot.inbox.length() - slot.cursor })
+  Some({
+    role: r.role,
+    term: d.term,
+    leader: r.leader,
+    last: d.last(),
+    committed: d.commit,
+    applied: slot.applied,
+    compacted: d.snap.index,
+    stopped: slot.stopped,
+    queued: slot.inbox.length() - slot.cursor,
+  })
 }
 
 ///|
 /// Local observation only. This is not a linearizable read.
-pub fn[S : Machine] Host::local_state(self : Host[S], group : Int) -> String? {
-  guard self.pending is None && self.groups.get(group) is Some(slot) && !slot.stopped else {
+pub fn[S : Machine] Host::local_state(self : Host[S], group : Int32) -> String? {
+  guard self.pending is None &&
+    self.groups.get(group) is Some(slot) &&
+    !slot.stopped else {
     return None
   }
   Some(slot.machine.snapshot())

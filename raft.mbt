@@ -1,10 +1,17 @@
 ///|
-fn Replica::send(self : Replica, to : Int, rpc : Rpc, out : Array[Output]) -> Unit {
-  out.push(Send({ group: self.group, from: self.node, to, term: self.disk.term, rpc }))
+fn Replica::send(
+  self : Replica,
+  to : Int32,
+  rpc : Rpc,
+  out : Array[Output],
+) -> Unit {
+  out.push(
+    Send({ group: self.group, from: self.node, to, term: self.disk.term, rpc, }),
+  )
 }
 
 ///|
-fn Replica::follow(self : Replica, term : Int64, leader : Int) -> Unit {
+fn Replica::follow(self : Replica, term : Int64, leader : Int32) -> Unit {
   if term > self.disk.term {
     self.disk.term = term
     self.disk.vote = 0
@@ -15,7 +22,11 @@ fn Replica::follow(self : Replica, term : Int64, leader : Int) -> Unit {
 }
 
 ///|
-fn Replica::replicate(self : Replica, peer : Int, out : Array[Output]) -> Unit {
+fn Replica::replicate(
+  self : Replica,
+  peer : Int32,
+  out : Array[Output],
+) -> Unit {
   let d = self.disk
   let prev = self.next[peer] - 1
   if prev < d.snap.index {
@@ -24,7 +35,11 @@ fn Replica::replicate(self : Replica, peer : Int, out : Array[Output]) -> Unit {
   }
   let start = prev - d.snap.index
   let end = (start + 32).min(d.entries.length())
-  self.send(peer, Append(prev, d.term_at(prev), d.entries[start:end].to_owned(), d.commit), out)
+  self.send(
+    peer,
+    Append(prev, d.term_at(prev), d.entries[start:end].to_owned(), d.commit),
+    out,
+  )
 }
 
 ///|
@@ -53,9 +68,13 @@ fn Replica::advance(self : Replica) -> Bool {
 }
 
 ///|
-fn Replica::append_local(self : Replica, command : (String, String)?, out : Array[Output]) -> Unit {
+fn Replica::append_local(
+  self : Replica,
+  command : (String, String)?,
+  out : Array[Output],
+) -> Unit {
   let d = self.disk
-  self.change(Splice(d.last(), [{ term: d.term, command }]))
+  self.change(Splice(d.last(), [{ term: d.term, command, }]))
   self.matched[self.node] = d.last()
   ignore(self.advance())
   self.broadcast(out)
@@ -117,8 +136,13 @@ fn Replica::tick(self : Replica, out : Array[Output]) -> Unit {
 /// Only truncate at a real conflict. An older, shorter Append may arrive
 /// after a longer one. It proves nothing about the unmentioned suffix.
 fn Replica::accept(
-  self : Replica, peer : Int, prev : Int, prev_term : Int64,
-  entries : Array[Entry], commit : Int, out : Array[Output],
+  self : Replica,
+  peer : Int32,
+  prev : Int32,
+  prev_term : Int64,
+  entries : Array[Entry],
+  commit : Int32,
+  out : Array[Output],
 ) -> Unit {
   let d = self.disk
   self.follow(d.term, peer)
@@ -144,17 +168,25 @@ fn Replica::accept(
 }
 
 ///|
-fn Replica::receive_packet(self : Replica, p : Packet, out : Array[Output]) -> Unit {
+fn Replica::receive_packet(
+  self : Replica,
+  p : Packet,
+  out : Array[Output],
+) -> Unit {
   let d = self.disk
   let peer = p.from
-  if p.group != self.group || p.to != self.node || peer == self.node ||
-    !self.peers.contains(peer) || p.term <= 0L {
+  if p.group != self.group ||
+    p.to != self.node ||
+    peer == self.node ||
+    !self.peers.contains(peer) ||
+    p.term <= 0L {
     return
   }
   if p.term < d.term {
     match p.rpc {
       Vote(_, _) => self.send(peer, Voted(false), out)
-      Append(prev, _, _, _) => self.send(peer, Rejected(prev, d.last() + 1), out)
+      Append(prev, _, _, _) =>
+        self.send(peer, Rejected(prev, d.last() + 1), out)
       Install(s) => self.send(peer, Rejected(s.index, d.last() + 1), out)
       _ => ()
     }
@@ -174,12 +206,11 @@ fn Replica::receive_packet(self : Replica, p : Packet, out : Array[Output]) -> U
       }
       self.send(peer, Voted(grant), out)
     }
-    Voted(grant) => {
+    Voted(grant) =>
       if self.role == Candidate && grant {
         self.votes[peer] = true
         self.check_votes(out)
       }
-    }
     Append(prev, term, entries, commit) =>
       self.accept(peer, prev, term, entries, commit, out)
     Install(snap) => {
@@ -208,12 +239,13 @@ fn Replica::receive_packet(self : Replica, p : Packet, out : Array[Output]) -> U
         self.replicate(peer, out)
       }
     }
-    Rejected(prev, hint) => {
+    Rejected(prev, hint) =>
       // Ignore a delayed rejection for a probe already superseded by an ACK.
-      if self.role == Leader && prev == self.next[peer] - 1 && prev > self.matched[peer] {
+      if self.role == Leader &&
+        prev == self.next[peer] - 1 &&
+        prev > self.matched[peer] {
         self.next[peer] = prev.min(hint).max(self.matched[peer] + 1)
         self.replicate(peer, out)
       }
-    }
   }
 }

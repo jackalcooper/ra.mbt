@@ -3,33 +3,40 @@
 /// includes all groups that changed in one scheduler turn.
 #derive(@json.ToJson, @json.FromJson)
 priv struct Transaction {
-  node : Int
+  node : Int32
   seq : Int64
   records : Array[Record]
 }
 
 ///|
 pub struct Recovery {
-  node : Int
-  valid_bytes : Int
+  node : Int32
+  valid_bytes : Int32
   priv seq : Int64
-  priv disks : Map[Int, (Array[Int], Disk)]
+  priv disks : Map[Int32, (Array[Int32], Disk)]
 }
 
 ///|
-fn word(v : UInt) -> Bytes {
-  Bytes::from_array([v.to_byte(), (v >> 8).to_byte(), (v >> 16).to_byte(), (v >> 24).to_byte()])
+fn word(v : UInt32) -> Bytes {
+  Bytes::from_array([
+    v.to_byte(),
+    (v >> 8).to_byte(),
+    (v >> 16).to_byte(),
+    (v >> 24).to_byte(),
+  ])
 }
 
 ///|
-fn read_word(b : Bytes, pos : Int) -> UInt {
-  b[pos].to_uint() | (b[pos + 1].to_uint() << 8) |
-    (b[pos + 2].to_uint() << 16) | (b[pos + 3].to_uint() << 24)
+fn read_word(b : Bytes, pos : Int32) -> UInt32 {
+  b[pos].to_uint() |
+  (b[pos + 1].to_uint() << 8) |
+  (b[pos + 2].to_uint() << 16) |
+  (b[pos + 3].to_uint() << 24)
 }
 
 ///|
 // CRC-32 of payload, for accidental corruption detection.
-fn checksum(b : Bytes) -> UInt {
+fn checksum(b : Bytes) -> UInt32 {
   let mut crc = 0xffffffffU
   for byte in b {
     crc = crc ^ byte.to_uint()
@@ -47,7 +54,7 @@ fn frame(magic : Bytes, payload : Bytes) -> Bytes {
 }
 
 ///|
-fn frame_size(header : Bytes, magic : Bytes) -> Int raise {
+fn frame_size(header : Bytes, magic : Bytes) -> Int32 raise {
   guard header.length() == 16 && header[:4].to_owned() == magic else {
     fail("invalid frame header")
   }
@@ -60,21 +67,27 @@ fn frame_size(header : Bytes, magic : Bytes) -> Int raise {
 
 ///|
 fn parse_payload(header : Bytes, payload : Bytes) -> Json raise {
-  guard checksum(payload) == read_word(header, 12) else { fail("frame checksum mismatch") }
+  guard checksum(payload) == read_word(header, 12) else {
+    fail("frame checksum mismatch")
+  }
   @json.parse(@utf8.decode(payload), reject_duplicate_keys=true)
 }
 
 ///|
-fn encode_transaction(node : Int, seq : Int64, records : Array[Record]) -> Bytes {
+fn encode_transaction(
+  node : Int32,
+  seq : Int64,
+  records : Array[Record],
+) -> Bytes {
   if records.is_empty() {
     return b""
   }
-  let tx = Transaction::{ node, seq, records }
+  let tx = Transaction::{ node, seq, records, }
   frame(b"RAW1", @utf8.encode(@json.to_json(tx).stringify()))
 }
 
 ///|
-fn validate_members(node : Int, members : Array[Int]) -> Unit raise {
+fn validate_members(node : Int32, members : Array[Int32]) -> Unit raise {
   guard members.contains(node) else { fail("not a member") }
   let mut last = 0
   for peer in members {
@@ -85,7 +98,8 @@ fn validate_members(node : Int, members : Array[Int]) -> Unit raise {
 
 ///|
 fn Disk::replay(self : Disk, record : Record) -> Unit raise {
-  guard record.term >= self.term && record.commit >= self.commit &&
+  guard record.term >= self.term &&
+    record.commit >= self.commit &&
     (record.vote == 0 || record.members.contains(record.vote)) &&
     (record.term > self.term || self.vote == 0 || self.vote == record.vote) else {
     fail("invalid hard state")
@@ -93,11 +107,17 @@ fn Disk::replay(self : Disk, record : Record) -> Unit raise {
   match record.edit {
     Hard => ()
     Splice(after, _) => {
-      guard after >= self.commit && after <= self.last() else { fail("bad log splice") }
+      guard after >= self.commit && after <= self.last() else {
+        fail("bad log splice")
+      }
     }
     Reset(snap, _) => {
-      guard snap.index >= self.commit && snap.index <= record.commit &&
-        snap.term > 0L && snap.term <= record.term else { fail("bad snapshot") }
+      guard snap.index >= self.commit &&
+        snap.index <= record.commit &&
+        snap.term > 0L &&
+        snap.term <= record.term else {
+        fail("bad snapshot")
+      }
     }
   }
   self.change(record.edit)
@@ -110,8 +130,8 @@ fn Disk::replay(self : Disk, record : Record) -> Unit raise {
 ///|
 /// A short final header or body is a torn write. Corruption in a complete
 /// frame, a sequence gap or a different node identity fails closed.
-pub fn recover(node : Int, wal : Bytes) -> Recovery raise {
-  let disks : Map[Int, (Array[Int], Disk)] = Map([])
+pub fn recover(node : Int32, wal : Bytes) -> Recovery raise {
+  let disks : Map[Int32, (Array[Int32], Disk)] = Map([])
   let mut pos = 0
   let mut seq = 0L
   while wal.length() - pos >= 16 {
@@ -121,8 +141,12 @@ pub fn recover(node : Int, wal : Bytes) -> Recovery raise {
       break
     }
     let end = pos + 16 + n
-    let tx : Transaction = @json.from_json(parse_payload(h, wal[pos + 16:end].to_owned()))
-    guard tx.node == node && tx.seq == seq + 1L else { fail("wrong WAL identity or sequence") }
+    let tx : Transaction = @json.from_json(
+      parse_payload(h, wal[pos + 16:end].to_owned()),
+    )
+    guard tx.node == node && tx.seq == seq + 1L else {
+      fail("wrong WAL identity or sequence")
+    }
     for record in tx.records {
       let disk = match disks.get(record.group) {
         None => {
@@ -141,7 +165,7 @@ pub fn recover(node : Int, wal : Bytes) -> Recovery raise {
     pos = end
     seq = tx.seq
   }
-  { node, valid_bytes: pos, seq, disks }
+  { node, valid_bytes: pos, seq, disks, }
 }
 
 ///|
@@ -150,7 +174,7 @@ pub fn Packet::encode(self : Packet) -> Bytes {
 }
 
 ///|
-pub fn packet_size(header : Bytes) -> Int raise {
+pub fn packet_size(header : Bytes) -> Int32 raise {
   frame_size(header, b"RAP1")
 }
 
@@ -174,7 +198,14 @@ pub fn Recovery::repack(self : Recovery) -> Bytes {
     } else {
       Edit::Splice(0, d.entries)
     }
-    records.push({ group, members, term: d.term, vote: d.vote, commit: d.commit, edit })
+    records.push({
+      group,
+      members,
+      term: d.term,
+      vote: d.vote,
+      commit: d.commit,
+      edit,
+    })
   }
   encode_transaction(self.node, 1L, records)
 }

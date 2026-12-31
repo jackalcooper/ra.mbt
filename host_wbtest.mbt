@@ -5,30 +5,30 @@ priv struct History {
 }
 
 ///|
-impl Machine for History with apply(self, _, command) {
+impl Machine for History with fn apply(self, _, command) {
   if self.reject {
     fail("injected machine fault")
   }
   let state = self.text + command
-  (History::{ text: state, reject: false }, state, [command])
+  (History::{ text: state, reject: false, }, state, [command])
 }
 
 ///|
-impl Machine for History with snapshot(self) {
+impl Machine for History with fn snapshot(self) {
   self.text
 }
 
 ///|
-impl Machine for History with restore(self, data) {
+impl Machine for History with fn restore(self, data) {
   if self.reject {
     fail("restore error")
   }
-  { text: data, reject: false }
+  { text: data, reject: false, }
 }
 
 ///|
 fn initial() -> History {
-  { text: "", reject: false }
+  { text: "", reject: false, }
 }
 
 ///|
@@ -45,16 +45,18 @@ test "only confirm publishes state, votes, replies and effects" {
   assert_true(h.post(7, Propose("a", "A")))
   let write = h.prepare().unwrap()
   assert_true(h.local_state(7) is None)
-  let stale = try Some(h.confirm(election)) catch { _ => None }
+  let stale = Some(h.confirm(election)) catch { _ => None }
   assert_true(stale is None)
   let effects = h.confirm(write)
   assert_true(effects is [Reply(7, "a", "A"), Notify(7, 2, "A")])
-  let duplicate = try Some(h.confirm(write)) catch { _ => None }
+  let duplicate = Some(h.confirm(write)) catch { _ => None }
   assert_true(duplicate is None)
   let before : Host[History] = Host::open(recover(1, election.bytes))
   before.mount(7, [1], initial())
   assert_true(before.local_state(7) == Some(""))
-  let after : Host[History] = Host::open(recover(1, election.bytes + write.bytes))
+  let after : Host[History] = Host::open(
+    recover(1, election.bytes + write.bytes),
+  )
   after.mount(7, [1], initial())
   assert_true(after.local_state(7) == Some("A"))
   assert_true(after.prepare() is None)
@@ -77,17 +79,22 @@ test "all torn tails recover to the preceding complete batch, corruption fails c
   }
   let damaged = wal.to_array()
   damaged[damaged.length() - 1] = b'!'
-  assert_true((try Some(recover(1, Bytes::from_array(damaged[:]))) catch { _ => None }) is None)
-  assert_true((try Some(recover(1, second.bytes)) catch { _ => None }) is None)
-  assert_true((try Some(recover(2, wal)) catch { _ => None }) is None)
+  assert_true(
+    (Some(recover(1, Bytes::from_array(damaged[:]))) catch { _ => None })
+    is None,
+  )
+  assert_true((Some(recover(1, second.bytes)) catch { _ => None }) is None)
+  assert_true((Some(recover(2, wal)) catch { _ => None }) is None)
   let h2 : Host[History] = Host::open(recover(1, wal))
-  assert_true((try Some(h2.mount(1, [1, 2], initial())) catch { _ => None }) is None)
+  assert_true(
+    (Some(h2.mount(1, [1, 2], initial())) catch { _ => None }) is None,
+  )
 }
 
 ///|
 test "one failed machine cannot cancel other groups in the shared batch" {
   let h : Host[History] = Host::new(1)
-  h.mount(10, [1], { text: "", reject: true })
+  h.mount(10, [1], { text: "", reject: true, })
   h.mount(11, [1], initial())
   for g in [10, 11] {
     ignore(h.post(g, Campaign))
@@ -98,7 +105,9 @@ test "one failed machine cannot cancel other groups in the shared batch" {
   ignore(h.confirm(a))
   let b = h.prepare().unwrap()
   assert_true(b.writes == 2)
-  assert_true(h.confirm(b) is [Stopped(10, _), Reply(11, _, "x"), Notify(11, _, _)])
+  assert_true(
+    h.confirm(b) is [Stopped(10, _), Reply(11, _, "x"), Notify(11, _, _)],
+  )
   assert_false(h.post(10, Tick))
   assert_true(h.post(11, Propose("next", "y")))
   ignore(h.confirm(h.prepare().unwrap()))
@@ -106,4 +115,70 @@ test "one failed machine cannot cancel other groups in the shared batch" {
   assert_true(h.restart(10, initial()) is Restarted(10))
   assert_true(h.local_state(10) == Some("x"))
   assert_true(h.status(10).unwrap().role == Follower)
+}
+
+///|
+test "a persisted vote survives a crash before the reply is sent" {
+  let candidate = Packet::{ group: 4, from: 2, to: 1, term: 4L, rpc: Vote(0, 0L) }
+  let wire = candidate.encode()
+  let vote = decode_packet(wire[:16].to_owned(), wire[16:].to_owned())
+  let h : Host[History] = Host::new(1)
+  h.mount(4, [1, 2, 3], initial())
+  ignore(h.post(4, Receive(vote)))
+  let bytes = h.prepare().unwrap().bytes
+  let fresh : Host[History] = Host::open(recover(1, bytes))
+  fresh.mount(4, [1, 2, 3], initial())
+  ignore(fresh.post(4, Receive({ ..candidate, from: 3 })))
+  assert_true(fresh.confirm(fresh.prepare().unwrap()) is [Send({ rpc: Voted(false), .. })])
+  ignore(fresh.post(4, Receive(candidate)))
+  assert_true(fresh.confirm(fresh.prepare().unwrap()) is [Send({ rpc: Voted(true), .. })])
+  ignore(fresh.post(4, Receive({ ..candidate, from: 9, term: 100L })))
+  assert_true(fresh.confirm(fresh.prepare().unwrap()).is_empty())
+  assert_true(fresh.status(4).unwrap().term == 4L)
+}
+
+///|
+test "an old-term majority waits for the new-term barrier" {
+  let d = Disk::empty()
+  d.term = 2L
+  d.entries.push({ term: 1L, command: Some(("old", "x")) })
+  let r = Replica::create(1, 1, [1, 2, 3], d, 9U)
+  r.matched[1] = 1
+  r.matched[2] = 1
+  r.matched[3] = 0
+  assert_false(r.advance())
+  assert_true(d.commit == 0)
+  d.entries.push({ term: 2L, command: None })
+  r.matched[1] = 2
+  r.matched[2] = 2
+  assert_true(r.advance())
+  assert_true(d.commit == 2)
+}
+
+///|
+test "out-of-order shorter append cannot erase the tail or commit beyond proven prefix" {
+  let d = Disk::empty()
+  d.term = 3L
+  let r = Replica::create(9, 1, [1, 2, 3], d, 42U)
+  let e : Entry = { term: 3L, command: None }
+  r.accept(2, 0, 0L, [e, e, e], 0, [])
+  r.accept(2, 0, 0L, [e], 3, [])
+  assert_true(d.last() == 3 && d.commit == 1)
+  r.accept(2, 3, 3L, [], 3, [])
+  assert_true(d.commit == 3)
+}
+
+///|
+test "a mailbox flood does not starve a second group" {
+  let h : Host[History] = Host::new(1, capacity=4)
+  h.mount(1, [1], initial())
+  h.mount(2, [1], initial())
+  for _ in 0..<4 {
+    assert_true(h.post(1, Tick))
+  }
+  assert_false(h.post(1, Campaign))
+  assert_true(h.post(2, Campaign))
+  ignore(h.confirm(h.prepare().unwrap()))
+  assert_true(h.status(1).unwrap().queued == 3)
+  assert_true(h.status(2).unwrap().role == Leader)
 }

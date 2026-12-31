@@ -2,17 +2,17 @@
 priv struct State(String)
 
 ///|
-impl @ra.Machine for State with apply(self, _, text) {
+impl @ra.Machine for State with fn apply(self, _, text) {
   (State(self.0 + text), text, [])
 }
 
 ///|
-impl @ra.Machine for State with restore(_, text) {
+impl @ra.Machine for State with fn restore(_, text) {
   State(text)
 }
 
 ///|
-impl @ra.Machine for State with snapshot(self) {
+impl @ra.Machine for State with fn snapshot(self) {
   self.0
 }
 
@@ -60,9 +60,9 @@ async test "reopen a shared WAL with a torn tail, repack and append again" {
 async test "three real TCP listeners reach quorum and all restart from synced files" {
   let root = @fs.tmpdir(prefix="raft-loopback")
   defer @fs.remove(root, recursive=true)
-  let nodes : Map[Int, Node[State]] = Map([])
-  let sockets : Map[Int, @socket.TcpServer] = Map([])
-  let routes : Map[Int, @socket.Addr] = Map([])
+  let nodes : Map[Int32, Node[State]] = Map([])
+  let sockets : Map[Int32, @socket.TcpServer] = Map([])
+  let routes : Map[Int32, @socket.Addr] = Map([])
   let peers = [1, 2, 3]
   for id in peers {
     let dir = root + "/" + id.to_string()
@@ -70,25 +70,26 @@ async test "three real TCP listeners reach quorum and all restart from synced fi
     let n : Node[State] = Node::open(dir, id)
     n.mount(12, peers, State(""))
     nodes[id] = n
-    let server = @socket.TcpServer::TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+    let server = @socket.TcpServer::TcpServer(
+      @socket.Addr::parse("127.0.0.1:0"),
+    )
     sockets[id] = server
     routes[id] = server.local_addr()
   }
-  defer {
-    for _, n in nodes {
-      n.close()
-    }
-  }
+  defer (for _, n in nodes {
+    n.close()
+  })
   let replies : Array[String] = []
   @async.with_timeout(8000) <| () => {
     @async.with_task_group() <| group => {
       for id in peers {
         group.spawn_bg(no_wait=true) <| () => {
-          nodes[id].run(sockets[id], routes, fn(o) {
-            if o is Reply(_, _, result) {
-              replies.push(result)
-            }
-          }, tick_ms=50)
+          nodes[id].run(
+            sockets[id],
+            routes,
+            fn(o) { if o is Reply(_, _, result) { replies.push(result) } },
+            tick_ms=50,
+          )
         }
       }
       assert_true(nodes[1].post(12, Campaign))

@@ -2,17 +2,17 @@
 priv struct Journal(String)
 
 ///|
-impl @ra.Machine for Journal with apply(self, _, msg) {
+impl @ra.Machine for Journal with fn apply(self, _, msg) {
   (Journal(self.0 + msg), msg, [msg])
 }
 
 ///|
-impl @ra.Machine for Journal with snapshot(self) {
+impl @ra.Machine for Journal with fn snapshot(self) {
   self.0
 }
 
 ///|
-impl @ra.Machine for Journal with restore(_, data) {
+impl @ra.Machine for Journal with fn restore(_, data) {
   Journal(data)
 }
 

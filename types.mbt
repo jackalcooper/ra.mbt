@@ -9,8 +9,8 @@ pub(all) enum Role {
 
 ///|
 pub struct Meta {
-  group : Int
-  index : Int
+  group : Int32
+  index : Int32
   term : Int64
 }
 
@@ -27,13 +27,13 @@ pub(open) trait Machine {
 pub struct Status {
   role : Role
   term : Int64
-  leader : Int
-  last : Int
-  committed : Int
-  applied : Int
-  compacted : Int
+  leader : Int32
+  last : Int32
+  committed : Int32
+  applied : Int32
+  compacted : Int32
   stopped : Bool
-  queued : Int
+  queued : Int32
 }
 
 ///|
@@ -46,7 +46,7 @@ priv struct Entry {
 ///|
 #derive(Eq, @json.ToJson, @json.FromJson)
 priv struct Snapshot {
-  index : Int
+  index : Int32
   term : Int64
   data : String
 }
@@ -54,20 +54,20 @@ priv struct Snapshot {
 ///|
 #derive(@json.ToJson, @json.FromJson)
 priv enum Rpc {
-  Vote(Int, Int64)
+  Vote(Int32, Int64)
   Voted(Bool)
-  Append(Int, Int64, Array[Entry], Int)
-  Accepted(Int)
-  Rejected(Int, Int)
+  Append(Int32, Int64, Array[Entry], Int32)
+  Accepted(Int32)
+  Rejected(Int32, Int32)
   Install(Snapshot)
 }
 
 ///|
 #derive(@json.ToJson, @json.FromJson)
 pub struct Packet {
-  group : Int
-  from : Int
-  to : Int
+  group : Int32
+  from : Int32
+  to : Int32
   term : Int64
   priv rpc : Rpc
 }
@@ -88,36 +88,52 @@ pub(all) enum Event {
 /// A caller that needs exactly-once execution must deduplicate in Machine.
 pub enum Output {
   Send(Packet)
-  Redirect(Int, String, Int)
-  Reply(Int, String, String)
-  Notify(Int, Int, String)
-  Stopped(Int, String)
-  Restarted(Int)
+  Redirect(Int32, String, Int32)
+  Reply(Int32, String, String)
+  Notify(Int32, Int32, String)
+  Stopped(Int32, String)
+  Restarted(Int32)
 }
 
 ///|
 priv struct Replica {
-  group : Int
-  node : Int
-  peers : Array[Int]
+  group : Int32
+  node : Int32
+  peers : Array[Int32]
   disk : Disk
   mut role : Role
-  mut leader : Int
-  mut elapsed : Int
-  mut timeout : Int
-  mut rng : UInt
-  votes : Map[Int, Bool]
-  matched : Map[Int, Int]
-  next : Map[Int, Int]
+  mut leader : Int32
+  mut elapsed : Int32
+  mut timeout : Int32
+  mut rng : UInt32
+  votes : Map[Int32, Bool]
+  matched : Map[Int32, Int32]
+  next : Map[Int32, Int32]
   mut edit : Edit
 }
 
 ///|
-fn Replica::create(group : Int, node : Int, peers : Array[Int], disk : Disk, seed : UInt) -> Replica {
+fn Replica::create(
+  group : Int32,
+  node : Int32,
+  peers : Array[Int32],
+  disk : Disk,
+  seed : UInt32,
+) -> Replica {
   let r = Replica::{
-    group, node, peers, disk, role: Follower, leader: 0,
-    elapsed: 0, timeout: 0, rng: seed,
-    votes: {}, matched: {}, next: {}, edit: Hard,
+    group,
+    node,
+    peers,
+    disk,
+    role: Follower,
+    leader: 0,
+    elapsed: 0,
+    timeout: 0,
+    rng: seed,
+    votes: {},
+    matched: {},
+    next: {},
+    edit: Hard,
   }
   r.reset_timer()
   r

@@ -2,20 +2,30 @@
 /// Deterministic, single-process transport. Every node uses the same host and
 /// WAL codec as the native driver. Time advances only through explicit ticks.
 pub struct Cluster[S] {
-  priv peers : Array[Int]
-  group : Int
+  priv peers : Array[Int32]
+  group : Int32
   priv factory : () -> S
-  priv hosts : Map[Int, @ra.Host[S]]
-  priv logs : Map[Int, Bytes]
-  priv isolated : Map[Int, Bool]
+  priv hosts : Map[Int32, @ra.Host[S]]
+  priv logs : Map[Int32, Bytes]
+  priv isolated : Map[Int32, Bool]
   priv mut wire : Array[@ra.Packet]
 }
 
 ///|
-pub fn[S : @ra.Machine] Cluster::new(peers : Array[Int], factory : () -> S, group? : Int = 1) -> Cluster[S] raise {
+pub fn[S : @ra.Machine] Cluster::new(
+  peers : Array[Int32],
+  factory : () -> S,
+  group~ : Int32 = 1,
+) -> Cluster[S] raise {
   guard !peers.is_empty() else { fail("no peers") }
   let cluster : Cluster[S] = {
-    peers: peers.copy(), group, factory, hosts: {}, logs: {}, isolated: {}, wire: [],
+    peers: peers.copy(),
+    group,
+    factory,
+    hosts: {},
+    logs: {},
+    isolated: {},
+    wire: [],
   }
   for id in peers {
     cluster.logs[id] = b""
@@ -25,12 +35,15 @@ pub fn[S : @ra.Machine] Cluster::new(peers : Array[Int], factory : () -> S, grou
 }
 
 ///|
-pub fn[S] Cluster::crash(self : Cluster[S], id : Int) -> Unit {
+pub fn[S] Cluster::crash(self : Cluster[S], id : Int32) -> Unit {
   self.hosts.remove(id)
 }
 
 ///|
-pub fn[S : @ra.Machine] Cluster::restart(self : Cluster[S], id : Int) -> Unit raise {
+pub fn[S : @ra.Machine] Cluster::restart(
+  self : Cluster[S],
+  id : Int32,
+) -> Unit raise {
   guard self.logs.get(id) is Some(bytes) else { fail("unknown node") }
   let host = @ra.Host::open(@ra.recover(id, bytes))
   host.mount(self.group, self.peers, (self.factory)())
@@ -38,7 +51,7 @@ pub fn[S : @ra.Machine] Cluster::restart(self : Cluster[S], id : Int) -> Unit ra
 }
 
 ///|
-pub fn[S] Cluster::isolate(self : Cluster[S], id : Int) -> Unit {
+pub fn[S] Cluster::isolate(self : Cluster[S], id : Int32) -> Unit {
   self.isolated[id] = true
 }
 
@@ -48,19 +61,26 @@ pub fn[S] Cluster::heal(self : Cluster[S]) -> Unit {
 }
 
 ///|
-pub fn[S] Cluster::post(self : Cluster[S], id : Int, event : @ra.Event) -> Bool {
+pub fn[S] Cluster::post(
+  self : Cluster[S],
+  id : Int32,
+  event : @ra.Event,
+) -> Bool {
   guard self.hosts.get(id) is Some(host) else { return false }
   host.post(self.group, event)
 }
 
 ///|
-pub fn[S] Cluster::status(self : Cluster[S], id : Int) -> @ra.Status? {
+pub fn[S] Cluster::status(self : Cluster[S], id : Int32) -> @ra.Status? {
   guard self.hosts.get(id) is Some(host) else { return None }
   host.status(self.group)
 }
 
 ///|
-pub fn[S : @ra.Machine] Cluster::state(self : Cluster[S], id : Int) -> String? {
+pub fn[S : @ra.Machine] Cluster::state(
+  self : Cluster[S],
+  id : Int32,
+) -> String? {
   guard self.hosts.get(id) is Some(host) else { return None }
   host.local_state(self.group)
 }
@@ -82,7 +102,9 @@ pub fn[S] Cluster::deliver(self : Cluster[S], packet : @ra.Packet) -> Bool {
 }
 
 ///|
-pub fn[S : @ra.Machine] Cluster::step(self : Cluster[S]) -> Array[@ra.Output] raise {
+pub fn[S : @ra.Machine] Cluster::step(
+  self : Cluster[S],
+) -> Array[@ra.Output] raise {
   for p in self.take_packets() {
     ignore(self.deliver(p))
   }
@@ -105,7 +127,11 @@ pub fn[S : @ra.Machine] Cluster::step(self : Cluster[S]) -> Array[@ra.Output] ra
 
 ///|
 /// Each tick is followed by multiple transport turns, without wall-clock IO.
-pub fn[S : @ra.Machine] Cluster::run(self : Cluster[S], ticks : Int, turns? : Int = 12) -> Array[@ra.Output] raise {
+pub fn[S : @ra.Machine] Cluster::run(
+  self : Cluster[S],
+  ticks : Int32,
+  turns~ : Int32 = 12,
+) -> Array[@ra.Output] raise {
   let effects = []
   for t = 0; t < ticks; t = t + 1 {
     for id in self.peers {
