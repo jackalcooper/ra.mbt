@@ -15,5 +15,23 @@ jobs:
           curl -fsSL --retry 3 https://cli.moonbitlang.com/install/unix.sh | bash
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
       - run: moon version --all
-      - run: moon check --target native
+      - run: moon check --target native --deny-warn
       - run: moon test --target native
+      - name: Multi-Raft smoke benchmark
+        run: |
+          moon build cmd/bench --target native --release
+          bin=$(find _build/native/release -name 'bench.exe' -type f -print -quit)
+          if [ -n "$bin" ]; then
+            /usr/bin/time -f 'benchmark rss_kib=%M' "$bin"
+          else
+            moon run cmd/bench --target native --release
+          fi
+      - name: Inspect formatted sources
+        if: always()
+        run: |
+          moon fmt
+          for file in $(git diff --name-only -- '*.mbt' 'moon.pkg' '*/moon.pkg' 'moon.mod'); do
+            echo "FORMAT_BEGIN $file"
+            cat "$file"
+            echo "FORMAT_END"
+          done
